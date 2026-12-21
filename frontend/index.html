@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ProForge AI Game Studio</title>
+<link rel="stylesheet" href="/studio-assets/studio.css">
+</head>
+<body>
+
+<aside class="sidebar">
+<div class="brand">
+    <div class="logo">PF</div>
+    <div>
+        <strong>PROFORGE</strong>
+        <small>AI GAME STUDIO</small>
+    </div>
+</div>
+
+<div class="nav-label">WORKSPACE</div>
+
+<button class="nav active" data-page="dashboard">◈ Genel Bakış</button>
+<button class="nav" data-page="projects">▣ Projeler</button>
+<button class="nav" data-page="plugins">⬡ Eklenti Merkezi</button>
+<button class="nav" data-page="jobs">▤ Görev Merkezi</button>
+<button class="nav" data-page="system">◉ Sistem Performansı</button>
+
+<a href="/editor" class="nav">◈ 3D Oyun Editörü</a><a href="/assets" class="nav">⬡ Asset Studio</a><div class="sidebar-footer">
+    <span class="status-dot"></span>
+    <span id="connection">Bağlanıyor</span>
+    <small>STUDIO v0.5.2</small>
+</div>
+</aside>
+
+<main>
+
+<header>
+    <div>
+        <small class="eyebrow">PROFORGE WORKSPACE</small>
+        <h1 id="page-title">Kontrol Merkezi</h1>
+    </div>
+    <button id="refresh" class="secondary">↻ Yenile</button>
+</header>
+
+<div id="notice" role="status"></div>
+
+<section id="dashboard" class="page active-page">
+
+<div class="hero">
+    <div>
+        <span class="badge">PROFORGE AAA EDITION</span>
+        <h2>Oyun geliştirme çalışma alanın.</h2>
+        <p>Projelerini, grafik motorlarını ve otomatik üretim görevlerini tek merkezden yönet.</p>
+    </div>
+    <button class="primary" data-open="projects">+ Yeni Proje</button>
+</div>
+
+<div class="metrics">
+    <article class="card"><label>PROJELER</label><strong id="project-count">—</strong></article>
+    <article class="card"><label>KAYNAK DEPOLARI</label><strong id="plugin-count">—</strong></article>
+    <article class="card"><label>DOĞRULANAN MOTORLAR</label><strong id="verified-count">—</strong></article>
+    <article class="card"><label>TAMAMLANAN GÖREVLER</label><strong id="completed-count">—</strong></article>
+</div>
+
+<div class="panel">
+    <h2>Motor Durumu</h2>
+    <div id="engine-list"></div>
+</div>
+
+<div class="panel">
+    <h2>Son İşlemler</h2>
+    <div id="recent-jobs"></div>
+</div>
+
+</section>
+
+<section id="projects" class="page">
+
+<div class="panel">
+<h2>Yeni Oyun Projesi</h2>
+
+<form id="project-form">
+<label>Proje adı</label>
+<input name="name" required maxlength="100" placeholder="Oyun projesinin adı">
+
+<label>Açıklama</label>
+<textarea name="description" maxlength="5000" placeholder="Oyun konsepti"></textarea>
+
+<label>Grafik motoru</label>
+<select name="engine">
+<option value="babylon">Babylon.js</option>
+</select>
+
+<button class="primary" type="submit">Projeyi Oluştur</button>
+</form>
+</div>
+
+<div class="panel">
+<h2>Projelerim</h2>
+<div id="project-list"></div>
+</div>
+
+</section>
+
+<section id="plugins" class="page">
+
+<div class="panel">
+<h2>Eklenti ve Motor Merkezi</h2>
+<p>Kaynak kodu, kurulum ve doğrulama durumları ayrı ayrı gösterilir.</p>
+<input id="plugin-search" placeholder="Eklenti ara...">
+<div id="plugin-list"></div>
+</div>
+
+</section>
+
+<section id="jobs" class="page">
+
+<div class="panel">
+<h2>Yeni Görev</h2>
+
+<form id="job-form">
+
+<label>Proje</label>
+<select id="job-project" required></select>
+
+<label>İşlem türü</label>
+<select id="job-kind">
+<option value="system_check">Sistem Analizi</option>
+<option value="render_test">FFmpeg Render Testi</option>
+</select>
+
+<button class="primary" type="submit">Görevi Başlat</button>
+
+</form>
+</div>
+
+<div class="panel">
+<h2>İşlem Kuyruğu</h2>
+<div id="job-list"></div>
+</div>
+
+</section>
+
+<section id="system" class="page">
+
+<div class="metrics">
+<article class="card"><label>CPU</label><strong id="cpu-value">—</strong><progress id="cpu-bar" max="100"></progress></article>
+<article class="card"><label>RAM</label><strong id="ram-value">—</strong><progress id="ram-bar" max="100"></progress></article>
+<article class="card"><label>BOŞ DİSK</label><strong id="disk-value">—</strong></article>
+<article class="card"><label>CPU ÇEKİRDEĞİ</label><strong id="cores-value">—</strong></article>
+</div>
+
+<div class="panel">
+<h2>Canlı Sistem Bilgileri</h2>
+<pre id="system-json"></pre>
+</div>
+
+</section>
+
+</main>
+
+<script src="/studio-assets/studio.js"></script>
+</body>
+</html>

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ProForge Asset Studio</title>
+<link rel="stylesheet" href="/studio-assets/assets/assets.css">
+</head>
+<body>
+
+<header>
+    <strong>PROFORGE <small>ASSET STUDIO</small></strong>
+    <select id="project"></select>
+    <a href="/editor">3D Editör</a>
+    <a href="/">Kontrol Merkezi</a>
+</header>
+
+<main>
+
+<aside>
+    <h2>Asset Library</h2>
+
+    <div id="dropzone">
+        <strong>3D Model Yükle</strong>
+        <p>GLB dosyanı buraya sürükle</p>
+        <input id="file" type="file" accept=".glb">
+        <small>Maksimum 30 MB</small>
+    </div>
+
+    <input id="search" placeholder="Model ara...">
+
+    <div id="library"></div>
+</aside>
+
+<section>
+    <canvas id="preview"></canvas>
+</section>
+
+<aside>
+    <h2>Model Inspector</h2>
+
+    <div id="details">Bir model seç.</div>
+
+    <button id="focus">Modele Odaklan</button>
+    <button id="download" disabled>GLB İndir</button>
+    <button id="insert" disabled>3D Editörde Aç</button>
+</aside>
+
+</main>
+
+<footer id="status">Başlatılıyor...</footer>
+
+<script src="/studio-assets/vendor/babylon.js"></script>
+<script src="/studio-assets/vendor/babylonjs.loaders.min.js"></script>
+<script src="/studio-assets/assets/assets.js"></script>
+
+</body>
+</html>

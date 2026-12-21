@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+
+if [ "$#" -eq 0 ]; then
+    echo "Usage: run-safe COMMAND [ARGS...]"
+    exit 2
+fi
+
+exec 9>/run/lock/proforge-heavy.lock
+
+if ! flock -n 9; then
+    echo "Another ProForge heavy job is running."
+    exit 1
+fi
+
+python3 /opt/proforge/core/resource_guard.py
+
+systemd-run \
+    --slice=proforge.slice \
+    --uid=proforge \
+    --gid=proforge \
+    --working-directory=/opt/proforge \
+    --wait \
+    --pipe \
+    --collect \
+    --property=CPUQuota=200% \
+    --property=MemoryMax=2000M \
+    --property=MemorySwapMax=512M \
+    --property=TasksMax=256 \
+    --property=RuntimeMaxSec=3600 \
+    --property=NoNewPrivileges=yes \
+    --property=PrivateTmp=yes \
+    -- "$@"

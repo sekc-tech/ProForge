@@ -1,0 +1,117 @@
+:root{
+    color-scheme:dark;
+    --bg:#090e17;
+    --panel:#131b28;
+    --border:#29364b;
+    --accent:#6366f1;
+    --text:#e9effa;
+}
+
+*{box-sizing:border-box}
+
+body{
+    margin:0;
+    height:100dvh;
+    display:flex;
+    flex-direction:column;
+    background:var(--bg);
+    color:var(--text);
+    font:13px Segoe UI,Arial,sans-serif;
+}
+
+header,footer{
+    display:flex;
+    align-items:center;
+    gap:18px;
+    padding:15px;
+    background:var(--panel);
+    border-bottom:1px solid var(--border);
+}
+
+header strong{font-size:19px;letter-spacing:2px}
+header small{font-size:10px;color:#a5b4fc}
+
+main{
+    display:grid;
+    grid-template-columns:290px minmax(0,1fr) 280px;
+    flex:1;
+    min-height:0;
+}
+
+aside{
+    padding:18px;
+    background:var(--panel);
+    border:1px solid var(--border);
+    overflow:auto;
+}
+
+section{min-height:0;min-width:0}
+
+canvas{
+    display:block;
+    width:100%;
+    height:100%;
+    touch-action:none;
+}
+
+h2{font-size:16px;margin:0 0 20px}
+
+button,input,select{
+    padding:11px;
+    background:#202c3e;
+    color:var(--text);
+    border:1px solid var(--border);
+    border-radius:7px;
+    font:inherit;
+}
+
+button{cursor:pointer}
+button:hover{background:#343e69}
+button:disabled{opacity:.45;cursor:not-allowed}
+
+aside button{
+    display:block;
+    width:100%;
+    margin:8px 0;
+    text-align:left;
+}
+
+a{color:#a5b4fc;text-decoration:none}
+
+#dropzone{
+    border:2px dashed #465478;
+    padding:20px 12px;
+    border-radius:12px;
+    text-align:center;
+    margin-bottom:18px;
+}
+
+#dropzone.drag{
+    background:#252650;
+    border-color:#818cf8;
+}
+
+#dropzone input,#search{width:100%}
+#dropzone small,p{color:#94a3b8}
+
+.asset.selected{
+    background:#37366c;
+    border-color:#818cf8;
+}
+
+.asset small{
+    display:block;
+    margin-top:6px;
+    color:#94a3b8;
+}
+
+.asset{overflow-wrap:anywhere}
+
+.stat{
+    padding:13px 0;
+    border-bottom:1px solid var(--border);
+}
+
+.stat strong{display:block;margin-top:7px;font-size:18px}
+
+footer{color:#a5b4fc;font-size:12px}

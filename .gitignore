@@ -1,0 +1,43 @@
+
+# ProForge dependencies
+.venv/
+venv/
+node_modules/
+__pycache__/
+*.pyc
+
+# External repositories
+/repositories/
+
+# Runtime data
+/database/
+/storage/
+/backups/
+/logs/
+/queue/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+.npmrc
+credentials.json
+secrets.json
+
+# Cache and temporary files
+.cache/
+.pytest_cache/
+*.tmp
+*.log
+*.swp
+
+# Build outputs
+dist/
+build/

@@ -1,0 +1,23 @@
+{
+  "project": "ProForge AI Game Studio",
+  "edition": "AAA",
+  "server": {
+    "cpu_cores": 3,
+    "ram_mb": 3840,
+    "gpu_compute": false
+  },
+  "limits": {
+    "max_cpu_cores": 2,
+    "max_ram_mb": 2400,
+    "min_free_disk_gb": 8,
+    "max_heavy_jobs": 1,
+    "ram_warning_percent": 75,
+    "ram_critical_percent": 85
+  },
+  "execution": {
+    "on_demand": true,
+    "browser_rendering": true,
+    "remote_gpu_enabled": false,
+    "automatic_paid_services": false
+  }
+}

@@ -1,0 +1,258 @@
+:root {
+    --bg: #0c1017;
+    --panel: #141a24;
+    --border: #293344;
+    --text: #e6edf8;
+    --accent: #7c72ed;
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+}
+
+body {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    font: 12px "Segoe UI", Arial, sans-serif;
+}
+
+body > header,
+body > nav,
+body > footer {
+    flex-shrink: 0;
+    min-width: 0;
+    flex-wrap: nowrap;
+    padding: 8px 12px;
+    gap: 7px;
+    background: #141a24;
+    overflow-x: auto;
+}
+
+body > header {
+    min-height: 54px;
+}
+
+body > nav {
+    min-height: 44px;
+}
+
+.brand {
+    font-size: 17px;
+    letter-spacing: 2px;
+    white-space: nowrap;
+    margin-right: 12px;
+}
+
+header select {
+    width: 190px;
+    flex-shrink: 0;
+}
+
+header a {
+    white-space: nowrap;
+    padding: 8px;
+}
+
+button {
+    min-height: 30px;
+    padding: 7px 11px;
+    border: 1px solid #303a4c;
+    border-radius: 5px;
+    background: #202938;
+    color: #dce5f5;
+    white-space: nowrap;
+    font-size: 12px;
+    transition: background .15s, border-color .15s;
+}
+
+button:hover {
+    background: #303b50;
+    border-color: #8178ee;
+}
+
+button:disabled {
+    opacity: .35;
+}
+
+button.primary {
+    background: #7166e8;
+    border-color: #9188ff;
+    color: white;
+}
+
+.professional-toolbar {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: 10px;
+    min-height: 44px;
+    padding: 6px 12px;
+    background: #111722;
+    border-bottom: 1px solid #293344;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
+.professional-toolbar .tool-group {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 5px;
+    padding-right: 10px;
+    border-right: 1px solid #30394a;
+}
+
+.professional-toolbar button {
+    font-size: 11px;
+    min-height: 29px;
+    padding: 6px 9px;
+}
+
+.professional-toolbar label {
+    display: inline-flex !important;
+    align-items: center;
+    flex-direction: row;
+    gap: 6px;
+    margin: 0 4px !important;
+    padding: 0;
+    width: auto !important;
+    white-space: nowrap;
+    color: #b5c0d2;
+    font-size: 11px;
+}
+
+.professional-toolbar input[type="checkbox"] {
+    display: inline-block !important;
+    width: 14px !important;
+    height: 14px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    accent-color: #8178ee;
+}
+
+#save-indicator {
+    margin-left: auto;
+    flex-shrink: 0;
+    font-size: 10px;
+    color: #78dcb2;
+    white-space: nowrap;
+}
+
+.workspace {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    width: 100%;
+    display: grid;
+    grid-template-columns: 210px minmax(0,1fr) 265px;
+    overflow: hidden;
+}
+
+.workspace > aside {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 13px;
+    background: #141a24;
+    scrollbar-width: thin;
+    scrollbar-color: #394458 transparent;
+}
+
+.workspace h3 {
+    margin: 0 0 16px;
+    font-size: 10px;
+    letter-spacing: 1.8px;
+    color: #a5b2ca;
+}
+
+.workspace h4 {
+    margin: 18px 0 8px;
+}
+
+.workspace input {
+    min-width: 0;
+    max-width: 100%;
+    background: #1c2533;
+    border-color: #30394a;
+    padding: 8px;
+}
+
+.xyz {
+    display: grid;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: 5px;
+}
+
+.xyz input {
+    width: 100%;
+}
+
+.viewport {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: #0b1018;
+}
+
+#canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    outline: none;
+}
+
+.viewport-label {
+    font-size: 10px;
+    letter-spacing: 1.5px;
+}
+
+#hierarchy {
+    min-width: 0;
+}
+
+#hierarchy > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.object.selected {
+    background: #383467;
+    border-color: #8178ee;
+}
+
+.viewport:fullscreen {
+    width: 100vw;
+    height: 100vh;
+}
+
+body > footer {
+    min-height: 29px;
+    padding: 5px 12px;
+    font-size: 10px;
+    border-top: 1px solid #293344;
+}
+
+#stats {
+    white-space: nowrap;
+}
+
+@media(max-width:1100px) {
+    .workspace {
+        grid-template-columns: 170px minmax(0,1fr) 225px;
+    }
+}
+
+@media(max-width:800px) {
+    .workspace {
+        grid-template-columns: 125px minmax(0,1fr) 180px;
+    }
+}
