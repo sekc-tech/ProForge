@@ -57,6 +57,13 @@
 - Asset Studio (`frontend/assets/*`): GLB upload/preview/inspect, editöre yönlendirme.
 - Vendor Babylon dosyaları `frontend/vendor/` altında servis edilir.
 
+## 7) Güvenlik (v0.6.0)
+- `config/security.json`: `auth_enabled`, rate-limit ayarları, roller ve token hash listesi.
+- Auth açıkken API izinleri rol bazlı kontrol edilir; kapalıyken local uyumluluk korunur.
+- Tokenlar `Authorization: Bearer` veya `X-ProForge-Token` ile gönderilir; frontend localStorage (`proforge_token`) kullanır.
+- Global rate-limit + temel security headers middleware aktiftir.
+- Audit log: `logs/security-audit.log` (best-effort).
+
 ## Güven Sınırları / Notlar
 - Auth yok; CORS varsayılan; local-network/controlled host beklentisi.
 - Worker API'den ayrı süreçtir; API job üretir, worker icra eder.

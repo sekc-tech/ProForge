@@ -17,11 +17,16 @@ function status(text){
     $("status").textContent = text;
 }
 
+function authHeaders(extra = {}){
+    const token = localStorage.getItem("proforge_token") || "";
+    return token ? {...extra, "Authorization":"Bearer "+token, "X-ProForge-Token":token} : {...extra};
+}
+
 async function api(path, data){
     const response = await fetch("/api" + path,
-        data === undefined ? {} : {
+        data === undefined ? {headers:authHeaders()} : {
             method:"POST",
-            headers:{"Content-Type":"application/json"},
+            headers:authHeaders({"Content-Type":"application/json"}),
             body:JSON.stringify(data)
         }
     );
@@ -307,13 +312,26 @@ canvas.addEventListener("pointerup",()=>{
 });
 
 
-async function importAsset(assetId, projectId){
-    const url = "/api/projects/"+projectId+
-        "/assets/"+assetId+"/file";
+async function fetchAssetBlobUrl(projectId, assetId){
+    const url = "/api/projects/"+projectId+"/assets/"+assetId+"/file";
+    const response = await fetch(url, {headers: authHeaders()});
+    if(!response.ok){
+        throw new Error(await response.text());
+    }
+    const blob = await response.blob();
+    return URL.createObjectURL(blob);
+}
 
-    const result = await B.SceneLoader.ImportMeshAsync(
-        "", "", url, scene, undefined, ".glb"
-    );
+async function importAsset(assetId, projectId){
+    const blobUrl = await fetchAssetBlobUrl(projectId, assetId);
+    let result;
+    try{
+        result = await B.SceneLoader.ImportMeshAsync(
+            "", "", blobUrl, scene, undefined, ".glb"
+        );
+    }finally{
+        URL.revokeObjectURL(blobUrl);
+    }
 
     const root = new B.Mesh("ImportedModel",scene);
 

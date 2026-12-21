@@ -1,9 +1,10 @@
 import json
 import subprocess
 from pathlib import Path
+import os
 from datetime import datetime, timezone
 
-ROOT = Path("/opt/proforge")
+ROOT = Path(os.environ.get("PROFORGE_ROOT", "/opt/proforge"))
 JS = ROOT / "runtime/javascript"
 
 registry = json.loads(
@@ -27,15 +28,15 @@ test = subprocess.run(
     capture_output=True,
     text=True,
     timeout=90
-)
+) if (JS / "test-engine.mjs").exists() else None
 
-if test.returncode == 0:
+if test and test.returncode == 0:
     verified.update({
         "Babylon.js",
         "glTF-Transform",
         "meshoptimizer"
     })
-else:
+elif test is not None:
     print(test.stderr)
 
 ffmpeg = subprocess.run(

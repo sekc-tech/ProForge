@@ -5,10 +5,15 @@ const $ = id => document.getElementById(id);
 let registry = [];
 let refreshing = false;
 
+function authHeaders(extra = {}) {
+    const token = localStorage.getItem("proforge_token") || "";
+    return token ? {...extra, "Authorization": "Bearer " + token, "X-ProForge-Token": token} : {...extra};
+}
+
 async function api(path, data) {
-    const options = data === undefined ? {} : {
+    const options = data === undefined ? {headers: authHeaders()} : {
         method: "POST",
-        headers: {"Content-Type": "application/json"},
+        headers: authHeaders({"Content-Type": "application/json"}),
         body: JSON.stringify(data)
     };
 

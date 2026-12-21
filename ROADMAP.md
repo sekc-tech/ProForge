@@ -2,8 +2,9 @@
 
 ## P0 - Stabilizasyon (mevcut davranışı koru)
 - [ ] API/worker servis yönetimini dokümante et (systemd unit/slice repoda yok; `status.sh` varsayıyor).
-- [ ] `/api/health` ve gerçek servis durumu için basit smoke test scripti (`tests/` boş).
-- [ ] Job worker için process supervisor/healthcheck (çalışmıyorsa job'lar queued kalır).
+- [x] İzole smoke/regresyon koşucu (`tests/regression_runner.py`, v0.6.0).
+- [x] Worker timeout/retry metadata ve temiz çıkış iyileştirmesi (v0.6.0).
+- [ ] Job worker için process supervisor/healthcheck (systemd unit).
 - [ ] DB yedekleme/retention politikası (job result/log büyümesi).
 
 ## P1 - Ürün Tamamlama
@@ -11,7 +12,8 @@
 - [ ] Asset silme/yeniden adlandırma, thumbnail, format doğrulama genişletme (güvenli sınırlarla).
 - [ ] Job tipi genişletme: gerçek build/export görevleri, hata ayrımı, log dosyası.
 - [ ] Editör sahne formatını version'lu şema ile doğrulama (mevcut `format:1`).
-- [ ] Basit auth (en azından local token) veya reverse-proxy arkasında çalıştırma kılavuzu.
+- [x] Basit local token auth + rol/izin + rate-limit (v0.6.0, varsayılan auth kapalı/local uyumlu).
+- [ ] Reverse-proxy arkasında TLS/real IP hardening kılavuzu.
 
 ## P2 - Plugin/Runtime Olgunluğu
 - [ ] `config/plugins.json` içindeki source-ready pluginler için kurulum/doğrulama matrisi.

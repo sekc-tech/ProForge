@@ -3,9 +3,10 @@ import subprocess
 import shutil
 import os
 from pathlib import Path
+import os
 from datetime import datetime, timezone
 
-ROOT = Path("/opt/proforge")
+ROOT = Path(os.environ.get("PROFORGE_ROOT", "/opt/proforge"))
 REPOS = ROOT / "repositories"
 
 GROUPS = {
@@ -93,7 +94,7 @@ disk = shutil.disk_usage(ROOT)
 
 report = {
     "project": "ProForge AI Game Studio",
-    "version": "0.1.0",
+    "version": "0.6.0",
     "updated_at": datetime.now(timezone.utc).isoformat(),
     "total_plugins": len(plugins),
     "downloaded_plugins": sum(p["downloaded"] for p in plugins),
@@ -112,7 +113,7 @@ temporary.write_text(
 temporary.replace(target)
 
 print("=" * 55)
-print("PROFORGE PLUGIN MANAGER v0.1.0")
+print("PROFORGE PLUGIN MANAGER v0.6.0")
 print("=" * 55)
 
 for plugin in plugins:

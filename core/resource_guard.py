@@ -3,6 +3,8 @@ import os
 import json
 import sys
 
+ROOT = os.environ.get("PROFORGE_ROOT", "/opt/proforge")
+
 def memory_info():
     values = {}
     with open("/proc/meminfo") as f:
@@ -12,7 +14,7 @@ def memory_info():
     return values
 
 mem = memory_info()
-disk = shutil.disk_usage("/opt/proforge")
+disk = shutil.disk_usage(ROOT)
 
 total_ram = mem["MemTotal"]
 available_ram = mem["MemAvailable"]

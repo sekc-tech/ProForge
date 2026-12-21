@@ -41,3 +41,6 @@ secrets.json
 # Build outputs
 dist/
 build/
+
+/.regression/
+/.regression_run/

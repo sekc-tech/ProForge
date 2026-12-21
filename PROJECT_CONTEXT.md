@@ -10,7 +10,7 @@ ProForge, tek sunucuda çalışan yerel bir AI oyun stüdyosu iskeletidir. Hedef
 - **API** (`/api/*`): health, system, dashboard, plugins, projects, jobs, scenes, assets.
 
 ## Teknoloji Gerçeği
-- Backend: Python FastAPI (`api/main.py`, v0.5.2), Pydantic modelleri.
+- Backend: Python FastAPI (`api/main.py`, v0.6.0), Pydantic modelleri.
 - Veri: SQLite (`database/proforge.db`, projects/jobs tabloları, WAL).
 - Kuyruk/Worker: DB tabanlı job queue + ayrı `workers/job_worker.py` süreci.
 - Frontend: Statik HTML/CSS/JS (`frontend/`), build aracı yok.
@@ -32,6 +32,6 @@ ProForge, tek sunucuda çalışan yerel bir AI oyun stüdyosu iskeletidir. Hedef
 
 ## Kısıtlar
 - Tek makineli kaynak limiti (config: 3 çekirdek/3840MB RAM, GPU compute yok).
-- Kimlik doğrulama/yetki katmanı yok (yerel araç varsayımı).
+- Kimlik doğrulama/yetki katmanı opsiyoneldir (`config/security.json`); varsayılan local modda auth kapalı, rate-limit açık.
 - Job türleri sadece 2 adet; gerçek render pipeline değil, FFmpeg test üretimi.
 - Pluginlerin çoğu indirilmiş ama kurulmuş/doğrulanmış değil.

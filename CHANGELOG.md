@@ -1,5 +1,22 @@
 # CHANGELOG.md
 
+## [0.6.0] - 2026-12-21
+### Security
+- API için opsiyonel token tabanlı kimlik doğrulama + rol/izin kontrolü (`config/security.json`, varsayılan: local uyumluluk için auth kapalı).
+- Global rate-limit middleware ve temel güvenlik başlıkları eklendi.
+- Frontend API çağrılarına Bearer/X-ProForge-Token header desteği eklendi (localStorage `proforge_token`).
+
+### Stability / Worker
+- Worker timeout/hata durumlarında `retry_available` alanı eklendi; KeyboardInterrupt ile temiz çıkış.
+- Worker ve core modüllerinde `PROFORGE_ROOT`/`PROFORGE_DB` ortam değişkeni desteği (izole test/operasyon).
+- Resource guard disk yolu ortam değişkeniyle yapılandırılabilir hale getirildi.
+
+### Testing / Ops
+- İzole regresyon koşucu eklendi: `tests/regression_runner.py` (canlı DB/storage dokunmadan API/worker/GLB/FFmpeg/security smoke).
+- Güvenlik durum endpointi: `GET /api/security/status`.
+- Versiyon: API/worker `0.6.0`.
+
+
 Bu dosya repodaki mevcut kod/yedeklerden gözlemlenen durumu özetler; git geçmişi bulunmuyor.
 
 ## [0.5.2] - Mevcut çalışma kopyası (2026-12-21 gözlemi)

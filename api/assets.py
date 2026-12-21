@@ -1,4 +1,5 @@
 import json
+import os
 import struct
 import uuid
 import hashlib
@@ -6,14 +7,19 @@ import shutil
 from pathlib import Path
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Depends
 from fastapi.responses import FileResponse
 
 from api.scenes import scene_path
 
 router = APIRouter(prefix="/api", tags=["Asset Studio"])
 
-ROOT = Path("/opt/proforge/storage/assets")
+ROOT = Path(os.environ.get("PROFORGE_ROOT", "/opt/proforge")) / "storage/assets"
+
+
+def _perm(name: str):
+    from api.main import require_permission
+    return Depends(require_permission(name))
 
 MAX_SIZE = 30 * 1024 * 1024
 MAX_ASSETS = 100
@@ -102,7 +108,7 @@ def inspect_glb(data):
         raise HTTPException(400, "Invalid GLB metadata")
 
 @router.get("/projects/{project_id}/assets")
-def list_assets(project_id: str):
+def list_assets(project_id: str, _: dict = _perm('assets:read')):
     folder = project_folder(project_id)
 
     return [
@@ -114,7 +120,8 @@ def list_assets(project_id: str):
 async def upload_asset(
     project_id: str,
     request: Request,
-    name: str = "model.glb"
+    name: str = "model.glb",
+    _: dict = _perm('assets:write')
 ):
     folder = project_folder(project_id)
 
@@ -124,7 +131,9 @@ async def upload_asset(
     if shutil.disk_usage(ROOT).free < 8 * 1024**3 + MAX_SIZE:
         raise HTTPException(507, "Disk protection active")
 
-    name = Path(name).name[:150]
+    name = Path(name).name.replace("\x00", "").strip()[:150]
+    if not name:
+        name = "model.glb"
 
     if not name.lower().endswith(".glb"):
         raise HTTPException(400, "Only GLB files supported")
@@ -171,7 +180,7 @@ async def upload_asset(
     return metadata
 
 @router.get("/projects/{project_id}/assets/{asset_id}/file")
-def asset_file(project_id: str, asset_id: uuid.UUID):
+def asset_file(project_id: str, asset_id: uuid.UUID, _: dict = _perm('assets:read')):
     folder = project_folder(project_id)
     path = folder / (str(asset_id) + ".glb")
 

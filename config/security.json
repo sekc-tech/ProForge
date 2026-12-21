@@ -1,0 +1,22 @@
+{
+  "auth_enabled": false,
+  "rate_limit_enabled": true,
+  "rate_limit_window_seconds": 60,
+  "rate_limit_max_requests": 300,
+  "trust_proxy_headers": false,
+  "roles": {
+    "admin": ["*"],
+    "editor": [
+      "projects:read", "projects:write",
+      "scenes:read", "scenes:write",
+      "assets:read", "assets:write",
+      "jobs:read", "jobs:write",
+      "system:read", "plugins:read"
+    ],
+    "viewer": [
+      "projects:read", "scenes:read", "assets:read",
+      "jobs:read", "system:read", "plugins:read"
+    ]
+  },
+  "tokens": []
+}

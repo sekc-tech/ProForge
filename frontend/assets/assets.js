@@ -46,8 +46,14 @@ function endpoint(){
     return "/api/projects/"+project()+"/assets";
 }
 
+function authHeaders(extra = {}){
+    const token = localStorage.getItem("proforge_token") || "";
+    return token ? {...extra, "Authorization":"Bearer "+token, "X-ProForge-Token":token} : {...extra};
+}
+
 async function request(url, options){
-    const response = await fetch(url, options);
+    const opts = options ? {...options, headers: authHeaders(options.headers || {})} : {headers: authHeaders()};
+    const response = await fetch(url, opts);
 
     if(!response.ok){
         throw new Error(await response.text());
@@ -138,6 +144,15 @@ function focus(){
     camera.radius = Math.max(1,max.subtract(min).length()*1.6);
 }
 
+async function fetchAssetBlobUrl(url){
+    const response = await fetch(url, {headers: authHeaders()});
+    if(!response.ok){
+        throw new Error(await response.text());
+    }
+    const blob = await response.blob();
+    return URL.createObjectURL(blob);
+}
+
 async function preview(asset){
     const token = ++generation;
     const url = endpoint()+"/"+asset.id+"/file";
@@ -153,9 +168,14 @@ async function preview(asset){
     status("Model yükleniyor...");
 
     try{
-        await B.SceneLoader.ImportMeshAsync(
-            "", "", url, targetScene, undefined, ".glb"
-        );
+        const blobUrl = await fetchAssetBlobUrl(url);
+        try{
+            await B.SceneLoader.ImportMeshAsync(
+                "", "", blobUrl, targetScene, undefined, ".glb"
+            );
+        }finally{
+            URL.revokeObjectURL(blobUrl);
+        }
 
         if(token !== generation) return;
 
@@ -262,13 +282,23 @@ $("dropzone").ondrop = event=>{
 $("search").oninput = renderLibrary;
 $("focus").onclick = focus;
 
-$("download").onclick = ()=>{
+$("download").onclick = async ()=>{
     if(!selected) return;
-
-    const link = document.createElement("a");
-    link.href = endpoint()+"/"+selected.id+"/file";
-    link.download = selected.name;
-    link.click();
+    try{
+        status("İndirme hazırlanıyor...");
+        const response = await fetch(endpoint()+"/"+selected.id+"/file", {headers: authHeaders()});
+        if(!response.ok) throw new Error(await response.text());
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = selected.name;
+        link.click();
+        URL.revokeObjectURL(url);
+        status("Model indirildi: "+selected.name);
+    }catch(error){
+        status(error.message);
+    }
 };
 
 $("insert").onclick = ()=>{

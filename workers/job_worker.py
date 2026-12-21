@@ -6,12 +6,13 @@ import traceback
 import fcntl
 
 from pathlib import Path
+import os
 
 import psutil
 
 from api.main import connect, now, initialize
 
-ROOT = Path("/opt/proforge")
+ROOT = Path(os.environ.get("PROFORGE_ROOT", "/opt/proforge"))
 STORAGE = ROOT / "storage/jobs"
 
 def resources_available():
@@ -128,6 +129,7 @@ def finish(job_id, status, result):
 
 def main():
     STORAGE.mkdir(parents=True, exist_ok=True)
+    (ROOT / "queue").mkdir(parents=True, exist_ok=True)
 
     lock = open(ROOT / "queue/worker.lock", "a")
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -135,7 +137,7 @@ def main():
     initialize()
     recover_jobs()
 
-    print("PROFORGE WORKER v0.2.0 ONLINE", flush=True)
+    print("PROFORGE WORKER v0.6.0 ONLINE", flush=True)
 
     while True:
         try:
@@ -157,13 +159,24 @@ def main():
                 finish(job["id"], "completed", result)
                 print("COMPLETED:", job["id"], flush=True)
 
+            except subprocess.TimeoutExpired as exc:
+                finish(job["id"], "failed", {
+                    "error": "Job timed out",
+                    "type": type(exc).__name__,
+                    "retry_available": True
+                })
+                print("FAILED(timeout):", job["id"], flush=True)
             except Exception as exc:
                 finish(job["id"], "failed", {
                     "error": str(exc),
-                    "type": type(exc).__name__
+                    "type": type(exc).__name__,
+                    "retry_available": True
                 })
                 print("FAILED:", job["id"], flush=True)
 
+        except KeyboardInterrupt:
+            print("PROFORGE WORKER STOPPED", flush=True)
+            return
         except Exception:
             traceback.print_exc()
             time.sleep(5)

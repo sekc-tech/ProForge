@@ -2,17 +2,21 @@ import uuid
 import json
 
 from typing import Literal
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/api", tags=["Job Engine"])
+
+def _perm(name: str):
+    from api.main import require_permission
+    return Depends(require_permission(name))
 
 class JobCreate(BaseModel):
     project_id: str
     kind: Literal["system_check", "render_test"]
 
 @router.post("/jobs", status_code=201)
-def create_job(data: JobCreate):
+def create_job(data: JobCreate, _: dict = _perm('jobs:write')):
     from api.main import connect, now
 
     job_id = str(uuid.uuid4())
@@ -49,7 +53,7 @@ def create_job(data: JobCreate):
     }
 
 @router.get("/jobs/{job_id}")
-def get_job(job_id: str):
+def get_job(job_id: str, _: dict = _perm('jobs:read')):
     from api.main import connect
 
     with connect() as db:
@@ -72,7 +76,7 @@ def get_job(job_id: str):
     return result
 
 @router.post("/jobs/{job_id}/cancel")
-def cancel_job(job_id: str):
+def cancel_job(job_id: str, _: dict = _perm('jobs:write')):
     from api.main import connect, now
 
     with connect() as db:
@@ -90,7 +94,7 @@ def cancel_job(job_id: str):
     return {"id": job_id, "status": "cancelled"}
 
 @router.post("/jobs/{job_id}/retry", status_code=201)
-def retry_job(job_id: str):
+def retry_job(job_id: str, _: dict = _perm('jobs:write')):
     from api.main import connect
 
     with connect() as db:
