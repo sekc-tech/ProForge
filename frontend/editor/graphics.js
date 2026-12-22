@@ -62,15 +62,12 @@
 
         if(!shadowGenerator) return;
 
-        const meshes = scene.meshes.filter(mesh =>
-            mesh.getTotalVertices()>0 &&
-            (
-                mesh.metadata?.editable ||
-                mesh.getAncestors().some(
-                    node=>node.metadata?.editable
-                )
-            )
-        );
+        const meshes = scene.meshes.filter(mesh => {
+            if(mesh.getTotalVertices() <= 0) return false;
+            if(mesh.metadata?.editable) return true;
+            const ancestors = typeof mesh.getAncestors === 'function' ? mesh.getAncestors() : [];
+            return ancestors.some(node => node && node.metadata?.editable);
+        });
 
         const signature = meshes.map(
             mesh=>mesh.uniqueId

@@ -20,8 +20,8 @@ class SceneData(BaseModel):
     model_config = ConfigDict(extra="forbid")
     scene: dict = Field(default_factory=dict)
 
-def scene_path(project_id):
-    from api.main import connect
+def scene_path(project_id, user=None, write=False):
+    from api.main import connect, _get_project_or_404
 
     try:
         project_id = str(UUID(project_id))
@@ -29,19 +29,21 @@ def scene_path(project_id):
         raise HTTPException(400, "Invalid project ID")
 
     with connect() as db:
-        project = db.execute(
-            "SELECT id FROM projects WHERE id=?",
-            (project_id,)
-        ).fetchone()
-
-    if not project:
-        raise HTTPException(404, "Project not found")
+        if user is None:
+            project = db.execute(
+                "SELECT id FROM projects WHERE id=?",
+                (project_id,)
+            ).fetchone()
+            if not project:
+                raise HTTPException(404, "Project not found")
+        else:
+            _get_project_or_404(db, project_id, user, write=write)
 
     return ROOT / (project_id + ".json")
 
 @router.get("/projects/{project_id}/scene")
-def load_scene(project_id: str, _: dict = _perm('scenes:read')):
-    path = scene_path(project_id)
+def load_scene(project_id: str, user: dict = _perm('scenes:read')):
+    path = scene_path(project_id, user=user, write=False)
 
     if not path.exists():
         return {"exists": False, "scene": None}
@@ -52,9 +54,9 @@ def load_scene(project_id: str, _: dict = _perm('scenes:read')):
     }
 
 @router.post("/projects/{project_id}/scene")
-def save_scene(project_id: str, data: SceneData, _: dict = _perm('scenes:write')):
+def save_scene(project_id: str, data: SceneData, user: dict = _perm('scenes:write')):
     ROOT.mkdir(parents=True, exist_ok=True)
-    path = scene_path(project_id)
+    path = scene_path(project_id, user=user, write=True)
 
     try:
         encoded = json.dumps(

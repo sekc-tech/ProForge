@@ -5,30 +5,101 @@ const $ = id => document.getElementById(id);
 let registry = [];
 let refreshing = false;
 
-function authHeaders(extra = {}) {
-    const token = localStorage.getItem("proforge_token") || "";
-    return token ? {...extra, "Authorization": "Bearer " + token, "X-ProForge-Token": token} : {...extra};
+function getCsrf() {
+    const m = document.cookie.match(/(?:^|; )proforge_csrf=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
 }
 
-async function api(path, data) {
-    const options = data === undefined ? {headers: authHeaders()} : {
-        method: "POST",
-        headers: authHeaders({"Content-Type": "application/json"}),
-        body: JSON.stringify(data)
-    };
-
-    const response = await fetch("/api" + path, options);
-
-    if (!response.ok) {
-        throw new Error(await response.text());
+async function api(path, data, method) {
+    const headers = {};
+    if (data !== undefined) {
+        headers["Content-Type"] = "application/json";
+        const csrf = getCsrf();
+        if (csrf) headers["X-CSRF-Token"] = csrf;
     }
-
-    return response.json();
+    const options = {credentials: "same-origin", headers};
+    if (data !== undefined) {
+        options.method = method || "POST";
+        options.body = JSON.stringify(data);
+    }
+    const response = await fetch("/api" + path, options);
+    if (!response.ok) {
+        let msg = await response.text();
+        try { const j = JSON.parse(msg); msg = j.detail || msg; } catch {}
+        throw new Error(msg);
+    }
+    const ct = response.headers.get("content-type") || "";
+    return ct.includes("application/json") ? response.json() : response.text();
 }
 
 function notice(message) {
     $("notice").textContent = message;
 }
+
+function renderAuth(auth) {
+    const panel = $("auth-panel");
+    const form = $("auth-login-form");
+    const status = $("auth-status");
+    const logoutBtn = $("auth-logout-btn");
+    const loginBtn = $("auth-login-btn");
+    const bootBtn = $("auth-bootstrap-btn");
+    const hint = $("auth-hint");
+    if (!panel) return;
+    panel.style.display = "block";
+    form.style.display = "block";
+    if (auth && auth.authenticated) {
+        status.textContent = `Giriş: ${auth.user.username} (${auth.user.role})`;
+        logoutBtn.style.display = "inline-block";
+        loginBtn.style.display = "none";
+        bootBtn.style.display = "none";
+        $("auth-username").style.display = "none";
+        $("auth-password").style.display = "none";
+        hint.textContent = auth.auth_enabled ? "Oturum aktif." : "Auth devre dışı (yerel mod).";
+    } else {
+        status.textContent = auth && auth.auth_enabled ? "Giriş gerekli." : "Yerel mod (auth kapalı).";
+        logoutBtn.style.display = "none";
+        loginBtn.style.display = "inline-block";
+        bootBtn.style.display = (auth && auth.bootstrap_required) ? "inline-block" : "none";
+        $("auth-username").style.display = "block";
+        $("auth-password").style.display = "block";
+        hint.textContent = (auth && auth.bootstrap_required) ? "İlk yönetici hesabını oluşturun." : "";
+    }
+}
+
+async function doLogin() {
+    const username = $("auth-username").value.trim();
+    const password = $("auth-password").value;
+    if (!username || !password) { notice("Kullanıcı adı ve parola gerekli."); return; }
+    await api("/auth/login", {username, password});
+    $("auth-password").value = "";
+    notice("Giriş başarılı.");
+    await refresh();
+}
+
+async function doBootstrap() {
+    const username = $("auth-username").value.trim();
+    const password = $("auth-password").value;
+    if (!username || !password) { notice("Kullanıcı adı ve parola gerekli."); return; }
+    await api("/auth/bootstrap", {username, password});
+    $("auth-password").value = "";
+    notice("Yönetici oluşturuldu.");
+    await refresh();
+}
+
+async function doLogout() {
+    await api("/auth/logout", {});
+    notice("Çıkış yapıldı.");
+    await refresh();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const lf = $("auth-login-form");
+    if (lf) lf.onsubmit = async (e) => { e.preventDefault(); try { await doLogin(); } catch(err){ notice(err.message); } };
+    const bb = $("auth-bootstrap-btn");
+    if (bb) bb.onclick = async () => { try { await doBootstrap(); } catch(err){ notice(err.message); } };
+    const lo = $("auth-logout-btn");
+    if (lo) lo.onclick = async () => { try { await doLogout(); } catch(err){ notice(err.message); } };
+});
 
 function openPage(name) {
     document.querySelectorAll(".page").forEach(el =>
@@ -172,13 +243,15 @@ async function refresh() {
     refreshing = true;
 
     try {
-        const [dashboard, engine, projects, jobs] =
+        const [dashboard, engine, projects, jobs, auth] =
             await Promise.all([
                 api("/dashboard"),
                 api("/engine/status"),
                 api("/projects"),
-                api("/jobs")
+                api("/jobs"),
+                api("/auth/status")
             ]);
+        renderAuth(auth);
 
         $("connection").textContent = "Sunucu çevrimiçi";
         $("project-count").textContent = dashboard.projects;

@@ -17,15 +17,16 @@ function status(text){
     $("status").textContent = text;
 }
 
+function csrfToken(){ const m=document.cookie.match(/(?:^|; )proforge_csrf=([^;]+)/); return m?decodeURIComponent(m[1]):""; }
 function authHeaders(extra = {}){
-    const token = localStorage.getItem("proforge_token") || "";
-    return token ? {...extra, "Authorization":"Bearer "+token, "X-ProForge-Token":token} : {...extra};
+    const h={...extra}; const c=csrfToken(); if(c) h["X-CSRF-Token"]=c; return h;
 }
 
 async function api(path, data){
     const response = await fetch("/api" + path,
-        data === undefined ? {headers:authHeaders()} : {
+        data === undefined ? {credentials:"same-origin", headers:authHeaders()} : {
             method:"POST",
+            credentials:"same-origin",
             headers:authHeaders({"Content-Type":"application/json"}),
             body:JSON.stringify(data)
         }
@@ -530,6 +531,7 @@ async function initialize(){
 engine.runRenderLoop(()=>{
     if(scene) scene.render();
 });
+window.__proforge = { get scene(){ return scene; }, get engine(){ return engine; } };
 
 window.addEventListener("resize",()=>engine.resize());
 

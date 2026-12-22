@@ -118,13 +118,24 @@ def main():
     py='/opt/proforge/.venv/bin/python' if Path('/opt/proforge/.venv/bin/python').exists() else sys.executable
     srv=subprocess.Popen([py,str(server_py)],cwd=str(REG/'run'),stdout=logf,stderr=subprocess.STDOUT)
     base='http://127.0.0.1:8094'
-    up=False; body={}
-    for _ in range(40):
+    up=False; body={}; last_err=None
+    for i in range(60):
         try:
             st,body=j(http('GET',base+'/api/health'))
             if st==200: up=True; break
-        except Exception: time.sleep(0.25)
-    rec('SRV-001','Isolated server starts', 'PASS' if up else 'FAIL', f'health={body}' if up else 'no response', 'P0' if not up else None)
+            last_err=f'status={st}'
+        except Exception as e:
+            last_err=repr(e)[:120]
+        time.sleep(0.25)
+    if not up:
+        try:
+            logf.flush()
+            log_tail = (LOGS/'uvicorn.log').read_text()[-500:]
+        except Exception:
+            log_tail=''
+        rec('SRV-001','Isolated server starts', 'FAIL', f'no response; last={last_err}; poll={srv.poll()}; log={log_tail[-200:]}', 'P0')
+    else:
+        rec('SRV-001','Isolated server starts', 'PASS', f'health={body}', None)
     if not up:
         logf.flush(); logf.close(); srv.terminate(); srv.wait(timeout=5)
         _finish(live_before); return 1
@@ -184,26 +195,36 @@ def main():
 
     # worker direct execution
     try:
-        for k in list(sys.modules):
-            if k.startswith('api.') or k.startswith('workers.') or k.startswith('core.') or k.startswith('adapters.') or k=='api' or k=='workers':
-                del sys.modules[k]
-        sys.path.insert(0,str(SRC))
-        os.environ['PROFORGE_ROOT']=str(DATA)
-        os.environ['PROFORGE_DB']=str(DATA/'database/proforge.db')
-        from workers import job_worker as jw
-        rec('WRK-000','Worker isolated root','PASS' if str(jw.ROOT)==str(DATA) else 'FAIL', f'{jw.ROOT}','P0')
-        # process two jobs
-        seen=set()
-        for _ in range(5):
-            job=jw.claim_job()
-            if not job: break
-            seen.add(job['kind'])
-            res=jw.HANDLERS[job['kind']](job)
-            jw.finish(job['id'],'completed',res)
-        rec('WRK-001','Worker processed system_check','PASS' if 'system_check' in seen else 'FAIL', str(seen),'P0')
-        rec('WRK-002','Worker processed render_test','PASS' if 'render_test' in seen else 'FAIL', str(seen),'P0')
-        mp4=list((DATA/'storage/jobs').rglob('*.mp4'))
-        rec('WRK-003','Render output exists','PASS' if mp4 and mp4[0].stat().st_size>1000 else 'FAIL', str(mp4[:1]),'P0')
+        worker_script = REG/'worker_test.py'
+        worker_script.write_text(f'''
+import sys,os,json
+sys.path.insert(0,{str(SRC)!r})
+os.environ['PROFORGE_ROOT']={str(DATA)!r}
+os.environ['PROFORGE_DB']={str(DATA/'database/proforge.db')!r}
+from workers import job_worker as jw
+out={{'root':str(jw.ROOT)}}
+seen=[]
+for _ in range(5):
+    job=jw.claim_job()
+    if not job: break
+    seen.append(job['kind'])
+    res=jw.HANDLERS[job['kind']](job)
+    jw.finish(job['id'],'completed',res)
+out['seen']=seen
+print(json.dumps(out))
+''')
+        rr=subprocess.run([py,str(worker_script)],capture_output=True,text=True,timeout=180)
+        if rr.returncode==0:
+            line=[l for l in rr.stdout.splitlines() if l.strip()][-1]
+            wout=json.loads(line)
+            rec('WRK-000','Worker isolated root','PASS' if wout.get('root')==str(DATA) else 'FAIL', str(wout.get('root')),'P0')
+            seen=set(wout.get('seen',[]))
+            rec('WRK-001','Worker processed system_check','PASS' if 'system_check' in seen else 'FAIL', str(seen),'P0')
+            rec('WRK-002','Worker processed render_test','PASS' if 'render_test' in seen else 'FAIL', str(seen),'P0')
+            mp4=list((DATA/'storage/jobs').rglob('*.mp4'))
+            rec('WRK-003','Render output exists','PASS' if mp4 and mp4[0].stat().st_size>1000 else 'FAIL', str(mp4[:1]),'P0')
+        else:
+            rec('WRK-000','Worker execution','FAIL', (rr.stdout+rr.stderr)[-500:], 'P0')
     except Exception as e:
         rec('WRK-000','Worker execution','FAIL', traceback.format_exc()[-500:], 'P0')
 
@@ -218,12 +239,25 @@ def main():
     # auth enforced when enabled - simulate by writing config then making request to a new server? too heavy.
     # Instead directly test require_permission logic via import
     try:
-        for k in list(sys.modules):
-            if k.startswith('api.') or k=='api': del sys.modules[k]
-        sys.path.insert(0,str(SRC))
-        from api.main import _has_permission, _hash_token
-        rec('SEC-003','RBAC permission check logic','PASS' if _has_permission('editor','scenes:write',{'editor':['scenes:read','scenes:write']}) and not _has_permission('viewer','scenes:write',{'viewer':['scenes:read']}) else 'FAIL', '','P1')
-        rec('SEC-004','Token hashing deterministic','PASS' if _hash_token('abc')==hashlib.sha256(b'abc').hexdigest() else 'FAIL','','P1')
+        sec_script = REG/'sec_test.py'
+        sec_script.write_text(f'''
+import sys,os,json,hashlib
+sys.path.insert(0,{str(SRC)!r})
+os.environ['PROFORGE_ROOT']={str(DATA)!r}
+os.environ['PROFORGE_DB']={str(DATA/'database/proforge.db')!r}
+from api.main import _has_permission, _hash_token
+ok1 = _has_permission('editor','scenes:write',{{'editor':['scenes:read','scenes:write']}}) and not _has_permission('viewer','scenes:write',{{'viewer':['scenes:read']}})
+ok2 = _hash_token('abc')==hashlib.sha256(b'abc').hexdigest()
+print(json.dumps({{'rbac':ok1,'hash':ok2}}))
+''')
+        rr=subprocess.run([py,str(sec_script)],capture_output=True,text=True,timeout=30)
+        if rr.returncode==0:
+            line=[l for l in rr.stdout.splitlines() if l.strip()][-1]
+            out=json.loads(line)
+            rec('SEC-003','RBAC permission check logic','PASS' if out.get('rbac') else 'FAIL', '','P1')
+            rec('SEC-004','Token hashing deterministic','PASS' if out.get('hash') else 'FAIL','','P1')
+        else:
+            rec('SEC-003','RBAC permission check logic','FAIL',(rr.stdout+rr.stderr)[-300:],'P1')
     except Exception as e:
         rec('SEC-003','RBAC permission check logic','FAIL',str(e),'P1')
 
@@ -231,13 +265,185 @@ def main():
     r=subprocess.run(['node','test-engine.mjs'],cwd=str(ROOT/'runtime/javascript'),capture_output=True,text=True,timeout=120)
     rec('JS-RT-001','Babylon/GLB runtime test-engine.mjs','PASS' if r.returncode==0 else 'FAIL',(r.stdout+r.stderr)[-300:],'P1')
 
-    # browser test - attempt playwright/chromium if available, else skip with explicit reason
-    browser_ok=False; browser_detail='No headless browser available'
-    chromium = shutil.which('chromium-browser') or shutil.which('google-chrome') or shutil.which('google-chrome-stable')
-    if chromium:
-        # try a minimal headless smoke using system chromium to load local file via file:// not enough for modules; skip
-        browser_detail=f'Chromium binary found ({chromium}) but Playwright not installed; no automated browser harness'
-    rec('BROWSER-001','Real browser render test','SKIP',browser_detail, None)
+    # real browser Playwright test (Chromium headless) - must PASS when browser present
+    chrome = os.environ.get('PROFORGE_CHROME_BIN', '/opt/proforge/.cache/ms-playwright/chromium_headless_shell-1260/chrome-headless-shell-linux64/chrome-headless-shell')
+    pw_core = os.environ.get('PROFORGE_PLAYWRIGHT_CORE', '/root/.npm/_npx/e41f203b7505f1fb/node_modules/playwright-core/index.mjs')
+    if os.path.exists(chrome) and os.path.exists(pw_core):
+        browser_test = REG/'browser_test.mjs'
+        script = "import { chromium } from 'file://" + pw_core + "';\n"
+        script += "const browser = await chromium.launch({ executablePath: " + json.dumps(chrome) + ", headless: true, args:['--no-sandbox','--disable-gpu-sandbox','--enable-webgl','--ignore-gpu-blocklist','--use-gl=angle','--use-angle=swiftshader'] });\n"
+        script += "const context = await browser.newContext();\n"
+        script += "const page = await context.newPage();\n"
+        script += "const msgs=[]; page.on('console', m=>msgs.push(m.type()+':'+m.text()));\n"
+        script += "page.on('pageerror', e=>msgs.push('pageerror:'+String(e)));\n"
+        script += "await page.goto('" + base + "/editor?project=" + str(pid) + "', {waitUntil:'domcontentloaded', timeout:30000});\n"
+        script += "await page.waitForTimeout(4000);\n"
+        script += "const result = await page.evaluate(() => {\n"
+        script += "  const c = document.getElementById('renderCanvas');\n"
+        script += "  const status = document.getElementById('status')?.textContent || '';\n"
+        script += "  const hasBabylon = typeof BABYLON !== 'undefined';\n"
+        script += "  const eng = window.__proforge && window.__proforge.engine;\n"
+        script += "  const sceneReady = !!(window.__proforge && window.__proforge.scene && eng);\n"
+        script += "  let meshCount = 0; let webgl2=false; let renderOk=false;\n"
+        script += "  try { meshCount = window.__proforge.scene.meshes.length; } catch(e) {}\n"
+        script += "  try { webgl2 = !!(eng && (eng.webGLVersion >= 2 || eng.version)); } catch(e) {}\n"
+        script += "  try { window.__proforge.scene.render(); renderOk=true; } catch(e) {}\n"
+        script += "  return {status, hasBabylon, sceneReady, meshCount, webgl2, renderOk, title: document.title, url: location.href};\n"
+        script += "});\n"
+        script += "await browser.close();\n"
+        script += "console.log(JSON.stringify({ok:true, result, msgs: msgs.slice(-20)}));\n"
+        browser_test.write_text(script)
+        r=subprocess.run(['node', str(browser_test)], capture_output=True, text=True, timeout=120)
+        if r.returncode==0:
+            try:
+                line=[l for l in r.stdout.strip().splitlines() if l.strip()][-1]
+                out=json.loads(line)
+                res=out.get('result',{})
+                ok = bool(res.get('hasBabylon')) and bool(res.get('sceneReady')) and bool(res.get('webgl2')) and bool(res.get('renderOk')) and int(res.get('meshCount',0)) >= 1
+                rec('BROWSER-001','Real Playwright Chromium Babylon/WebGL render smoke','PASS' if ok else 'FAIL', json.dumps(res, ensure_ascii=False)[:300], 'P0' if not ok else None)
+            except Exception as e:
+                rec('BROWSER-001','Real Playwright Chromium Babylon/WebGL render smoke','FAIL', ((r.stdout+'\n'+r.stderr).strip())[-500:], 'P0')
+        else:
+            rec('BROWSER-001','Real Playwright Chromium Babylon/WebGL render smoke','FAIL', ((r.stdout+'\n'+r.stderr).strip())[-500:], 'P0')
+    else:
+        rec('BROWSER-001','Real Playwright Chromium Babylon/WebGL render smoke','FAIL','Chromium/Playwright not available (mandatory)', 'P0')
+
+    # auth flow after browser (mutates config) - restore config after
+    # auth flow + CSRF + ownership isolation on isolated server (auth enabled)
+    try:
+        auth_env = os.environ.copy()
+        auth_env['PROFORGE_ROOT'] = str(DATA)
+        auth_env['PROFORGE_DB'] = str(DATA/'database/auth.db')
+        # use separate port
+        auth_server_py = REG/'run_auth_server.py'
+        auth_server_py.write_text(f"import sys,os\nsys.path.insert(0,{str(SRC)!r})\nos.environ['PROFORGE_ROOT']={str(DATA)!r}\nos.environ['PROFORGE_DB']={str(DATA/'database/auth.db')!r}\nfrom uvicorn import run\nfrom api.main import app\nrun(app,host='127.0.0.1',port=8095,log_level='warning')\n")
+        # prepare auth-enabled config in DATA copy (pointed by PROFORGE_ROOT) and isolated db
+        sec = json.loads((DATA/'config/security.json').read_text())
+        sec['auth_enabled'] = True
+        (DATA/'config/security.json').write_text(json.dumps(sec))
+        # also ensure a clean auth db
+        if (DATA/'database/auth.db').exists(): (DATA/'database/auth.db').unlink()
+        loga=open(LOGS/'uvicorn_auth.log','w')
+        srv2=subprocess.Popen([py,str(auth_server_py)],cwd=str(REG/'run'),stdout=loga,stderr=subprocess.STDOUT,env=auth_env)
+        base2='http://127.0.0.1:8095'
+        up2=False
+        for _ in range(60):
+            try:
+                st,_=j(http('GET',base2+'/api/auth/status'))
+                if st==200: up2=True; break
+            except Exception: time.sleep(0.25)
+        rec('AUTH-001','Auth server starts (auth_enabled)', 'PASS' if up2 else 'FAIL', f'up={up2}', 'P0')
+        if up2:
+            st,b=j(http('GET',base2+'/api/auth/status'))
+            rec('AUTH-002','Bootstrap required when no users','PASS' if st==200 and b.get('bootstrap_required')==True and b.get('has_admin')==False else 'FAIL', str(b)[:200], 'P0')
+            # protected endpoint should reject without auth
+            st,b=j(http('GET',base2+'/api/projects'))
+            rec('AUTH-003','Protected endpoint rejects unauthenticated','PASS' if st==401 else 'FAIL', f'st={st}', 'P0')
+            # bootstrap admin
+            st,b=j(http('POST',base2+'/api/auth/bootstrap', {'username':'admin1','password':'Passw0rd!123'}))
+            # capture cookies
+            # need cookie jar; use urllib opener
+            import http.cookiejar as _cookiejar
+            import urllib.request as _urlreq
+            jar=_cookiejar.CookieJar(); opener=_urlreq.build_opener(_urlreq.HTTPCookieProcessor(jar))
+            def reqj(method,url,data=None,headers=None):
+                h=headers or {}
+                body=None
+                if data is not None:
+                    body=json.dumps(data).encode(); h.setdefault('Content-Type','application/json')
+                rq=Request(url,data=body,headers=h,method=method)
+                try:
+                    r=opener.open(rq,timeout=20); raw=r.read(); ct=r.headers.get('Content-Type','')
+                    try: return r.status, json.loads(raw.decode()), ct, dict(r.headers)
+                    except: return r.status, raw.decode(errors='replace'), ct, dict(r.headers)
+                except HTTPError as e:
+                    raw=e.read()
+                    try: return e.code, json.loads(raw.decode()), e.headers.get('Content-Type',''), dict(e.headers)
+                    except: return e.code, raw.decode(errors='replace'), e.headers.get('Content-Type',''), dict(e.headers)
+            st,b,_,_=reqj('POST',base2+'/api/auth/bootstrap', {'username':'admin2','password':'Passw0rd!123'})
+            rec('AUTH-004','Bootstrap rejects when admin exists','PASS' if st==409 else 'FAIL', f'st={st} {str(b)[:120]}','P0')
+            # login as admin1
+            st,b,_,_=reqj('POST',base2+'/api/auth/login', {'username':'admin1','password':'Passw0rd!123'})
+            csrf=''
+            for c in jar:
+                if c.name=='proforge_csrf': csrf=c.value
+            rec('AUTH-005','Admin login returns session','PASS' if st==200 and b.get('ok') and csrf else 'FAIL', f'st={st} csrf={bool(csrf)}','P0')
+            # create project as admin
+            st,proj,_,_=reqj('POST',base2+'/api/projects', {'name':'AProj','description':'','engine':'babylon'}, {'X-CSRF-Token':csrf})
+            admin_pid = proj.get('id') if isinstance(proj,dict) else None
+            rec('AUTH-006','Admin can create project with CSRF','PASS' if st==201 and admin_pid else 'FAIL', f'st={st} {str(proj)[:120]}','P0')
+            # register viewer
+            st,ureg,_,_=reqj('POST',base2+'/api/auth/register', {'username':'viewer1','password':'Passw0rd!123'}, {'X-CSRF-Token':csrf})
+            rec('AUTH-007','Admin can register user','PASS' if st==201 and isinstance(ureg,dict) and ureg.get('user',{}).get('username')=='viewer1' else 'FAIL', f'st={st} {str(ureg)[:120]}','P1')
+            # viewer login in separate jar
+            jar2=_cookiejar.CookieJar(); op2=_urlreq.build_opener(_urlreq.HTTPCookieProcessor(jar2))
+            def reqj2(method,url,data=None,headers=None):
+                h=headers or {}; body=None
+                if data is not None:
+                    body=json.dumps(data).encode(); h.setdefault('Content-Type','application/json')
+                rq=Request(url,data=body,headers=h,method=method)
+                try:
+                    r=op2.open(rq,timeout=20); raw=r.read()
+                    try: return r.status, json.loads(raw.decode())
+                    except: return r.status, raw.decode(errors='replace')
+                except HTTPError as e:
+                    raw=e.read()
+                    try: return e.code, json.loads(raw.decode())
+                    except: return e.code, raw.decode(errors='replace')
+            st,b=reqj2('POST',base2+'/api/auth/login', {'username':'viewer1','password':'Passw0rd!123'})
+            csrf2=''
+            for c in jar2:
+                if c.name=='proforge_csrf': csrf2=c.value
+            rec('AUTH-008','Viewer login ok','PASS' if st==200 and csrf2 else 'FAIL', f'st={st}','P1')
+            # viewer cannot see admin project
+            st,b=reqj2('GET',base2+'/api/projects')
+            can_see = isinstance(b,list) and any(p.get('id')==admin_pid for p in b)
+            rec('AUTH-009','Project ownership isolation (viewer cannot list others project)','PASS' if st==200 and not can_see else 'FAIL', f'st={st} can_see={can_see}','P0')
+            # viewer cannot access admin project scene
+            st,b=reqj2('GET',base2+f'/api/projects/{admin_pid}/scene')
+            rec('AUTH-010','Viewer cannot read others scene','PASS' if st==403 else 'FAIL', f'st={st}','P0')
+            # viewer cannot write scene
+            st,b=reqj2('POST',base2+f'/api/projects/{admin_pid}/scene', {'scene':{}}, {'X-CSRF-Token':csrf2})
+            rec('AUTH-011','Viewer cannot write others scene','PASS' if st==403 else 'FAIL', f'st={st}','P0')
+            # CSRF required for state-changing session request
+            st,b=reqj2('POST',base2+'/api/projects', {'name':'X','description':'','engine':'babylon'})
+            rec('AUTH-012','CSRF required for session POST','PASS' if st==403 else 'FAIL', f'st={st}','P0')
+            # logout
+            st,b=reqj2('POST',base2+'/api/auth/logout', {}, {'X-CSRF-Token':csrf2})
+            rec('AUTH-013','Logout succeeds','PASS' if st==200 else 'FAIL', f'st={st}','P1')
+            st,b=reqj2('GET',base2+'/api/auth/me')
+            rec('AUTH-014','Session invalid after logout','PASS' if st==401 else 'FAIL', f'st={st}','P1')
+        try: srv2.terminate(); srv2.wait(timeout=5)
+        except Exception:
+            try: srv2.kill()
+            except: pass
+        loga.close()
+        # restore auth disabled in isolated config for cleanliness (not needed)
+    except Exception as e:
+        rec('AUTH-000','Auth flow harness','FAIL', traceback.format_exc()[-500:], 'P0')
+
+    # worker heartbeat check (run one idle cycle via direct call)
+    try:
+        hb_script = REG/'hb_test.py'
+        hb_script.write_text(f"import sys,os,json\nsys.path.insert(0,{str(SRC)!r})\nos.environ['PROFORGE_ROOT']={str(DATA)!r}\nos.environ['PROFORGE_DB']={str(DATA/'database/proforge.db')!r}\nfrom workers import job_worker as jw2\njw2.write_heartbeat('idle', test=True)\nhb=json.loads(open({str(DATA/'logs/worker-heartbeat.json')!r}).read())\nprint(json.dumps(hb))\n")
+        rr=subprocess.run([py,str(hb_script)],capture_output=True,text=True,timeout=30)
+        if rr.returncode==0:
+            line=[l for l in rr.stdout.splitlines() if l.strip()][-1]
+            hb=json.loads(line)
+            rec('HB-001','Worker heartbeat file written','PASS' if hb.get('state')=='idle' and hb.get('pid') else 'FAIL', str(hb)[:200],'P1')
+        else:
+            rec('HB-001','Worker heartbeat file written','FAIL', (rr.stdout+rr.stderr)[-300:], 'P1')
+    except Exception as e:
+        rec('HB-001','Worker heartbeat file written','FAIL', str(e)[-300:], 'P1')
+
+
+    # restore config for isolated server dir
+    try:
+        sec = json.loads((DATA/'config/security.json').read_text())
+        sec['auth_enabled'] = False
+        (DATA/'config/security.json').write_text(json.dumps(sec))
+    except Exception:
+        pass
 
     # cleanup
     try: srv.terminate(); srv.wait(timeout=5)
@@ -247,7 +453,9 @@ def main():
     logf.close()
 
     _finish(live_before)
-    return 0
+    # nonzero exit when failures
+    fails = sum(1 for r in RESULTS if r['status']=='FAIL')
+    return 1 if fails else 0
 
 def _finish(live_before):
     live_after=snapshot_live()

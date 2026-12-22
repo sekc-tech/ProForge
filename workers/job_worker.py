@@ -14,6 +14,18 @@ from api.main import connect, now, initialize
 
 ROOT = Path(os.environ.get("PROFORGE_ROOT", "/opt/proforge"))
 STORAGE = ROOT / "storage/jobs"
+HEARTBEAT = ROOT / "logs/worker-heartbeat.json"
+
+def write_heartbeat(state, **extra):
+    try:
+        HEARTBEAT.parent.mkdir(parents=True, exist_ok=True)
+        payload = {"ts": now(), "pid": os.getpid(), "state": state}
+        payload.update(extra)
+        tmp = HEARTBEAT.with_suffix('.tmp')
+        tmp.write_text(json.dumps(payload, ensure_ascii=False))
+        os.replace(tmp, HEARTBEAT)
+    except Exception:
+        pass
 
 def resources_available():
     ram = psutil.virtual_memory()
@@ -137,27 +149,32 @@ def main():
     initialize()
     recover_jobs()
 
-    print("PROFORGE WORKER v0.6.0 ONLINE", flush=True)
+    print("PROFORGE WORKER v0.6.1 ONLINE", flush=True)
+    write_heartbeat("idle", version="0.6.1")
 
     while True:
         try:
             if not resources_available():
+                write_heartbeat("waiting_resources")
                 time.sleep(10)
                 continue
 
             job = claim_job()
 
             if not job:
+                write_heartbeat("idle")
                 time.sleep(2)
                 continue
 
             print("RUNNING:", job["id"], job["kind"], flush=True)
+            write_heartbeat("running", job_id=job["id"], kind=job["kind"])
 
             try:
                 handler = HANDLERS[job["kind"]]
                 result = handler(job)
                 finish(job["id"], "completed", result)
                 print("COMPLETED:", job["id"], flush=True)
+                write_heartbeat("idle", last_job=job["id"], last_status="completed")
 
             except subprocess.TimeoutExpired as exc:
                 finish(job["id"], "failed", {
@@ -166,6 +183,7 @@ def main():
                     "retry_available": True
                 })
                 print("FAILED(timeout):", job["id"], flush=True)
+                write_heartbeat("idle", last_job=job["id"], last_status="timeout")
             except Exception as exc:
                 finish(job["id"], "failed", {
                     "error": str(exc),
@@ -173,12 +191,15 @@ def main():
                     "retry_available": True
                 })
                 print("FAILED:", job["id"], flush=True)
+                write_heartbeat("idle", last_job=job["id"], last_status="failed")
 
         except KeyboardInterrupt:
+            write_heartbeat("stopped")
             print("PROFORGE WORKER STOPPED", flush=True)
             return
         except Exception:
             traceback.print_exc()
+            write_heartbeat("error")
             time.sleep(5)
 
 if __name__ == "__main__":

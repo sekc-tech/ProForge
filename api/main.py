@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 ROOT = Path(os.environ.get("PROFORGE_ROOT", "/opt/proforge"))
 DB = Path(os.environ.get("PROFORGE_DB", str(ROOT / "database/proforge.db")))
 SECURITY_CONFIG = ROOT / "config/security.json"
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.6.1"
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -79,7 +79,34 @@ def initialize():
 
         CREATE INDEX IF NOT EXISTS jobs_status_idx
         ON jobs(status, created_at);
+
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            username TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL DEFAULT 'user',
+            is_active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS sessions (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            csrf_token TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            ip TEXT,
+            user_agent TEXT,
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+        CREATE INDEX IF NOT EXISTS sessions_user_idx ON sessions(user_id);
+        CREATE INDEX IF NOT EXISTS sessions_expires_idx ON sessions(expires_at);
         """)
+        cols = [r[1] for r in db.execute("PRAGMA table_info(projects)").fetchall()]
+        if "owner_id" not in cols:
+            db.execute("ALTER TABLE projects ADD COLUMN owner_id TEXT")
+        db.execute("CREATE INDEX IF NOT EXISTS projects_owner_idx ON projects(owner_id)")
 
 def _load_security_config():
     default = {
@@ -183,21 +210,70 @@ def _extract_token(request: Request) -> str:
     return ""
 
 def _has_permission(role: str, permission: str, roles_cfg: dict) -> bool:
-    allowed = roles_cfg.get(role, [])
+    allowed = roles_cfg.get(role)
+    if allowed is None and role == "user":
+        allowed = roles_cfg.get("viewer", [])
     if not isinstance(allowed, list):
         return False
     if "*" in allowed or permission in allowed:
         return True
-    # allow write to satisfy read? no. allow resource:* not used.
     resource = permission.split(":",1)[0]
     return f"{resource}:*" in allowed
+
+def _session_user_from_request(request: Request):
+    token = request.cookies.get("proforge_session", "")
+    if not token:
+        return None
+    token_hash = _hash_token(token)
+    with connect() as db:
+        row = db.execute(
+            """
+            SELECT s.expires_at, s.csrf_token, u.id, u.username, u.role, u.is_active
+            FROM sessions s JOIN users u ON u.id=s.user_id
+            WHERE s.token_hash=?
+            """, (token_hash,)
+        ).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    if not d.get("is_active"):
+        return None
+    try:
+        exp = datetime.fromisoformat(d["expires_at"])
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+    if exp <= datetime.now(timezone.utc):
+        return None
+    return {"id": d["id"], "name": d["username"], "role": d["role"], "auth_type": "session", "csrf_token": d.get("csrf_token")}
+
+def _require_csrf_if_session(request: Request, identity: dict):
+    if identity.get("auth_type") != "session":
+        return
+    if request.method in ("GET","HEAD","OPTIONS"):
+        return
+    header = request.headers.get("x-csrf-token", "")
+    cookie = request.cookies.get("proforge_csrf", "")
+    expected = identity.get("csrf_token") or ""
+    if not header or not cookie or not expected or not (hmac.compare_digest(header, expected) and hmac.compare_digest(cookie, expected)):
+        raise HTTPException(403, "CSRF token required")
 
 def require_permission(permission: str):
     def dependency(request: Request):
         _rate_limit_check(request)
         cfg, tokens = _security_tokens()
         if not cfg.get("auth_enabled", False):
-            return {"name": "anonymous", "role": "admin", "auth_enabled": False}
+            return {"id": None, "name": "anonymous", "role": "admin", "auth_enabled": False, "auth_type": "anonymous"}
+        # session auth (preferred)
+        session_user = _session_user_from_request(request)
+        if session_user:
+            if not _has_permission(session_user["role"], permission, cfg.get("roles", {})):
+                raise HTTPException(403, "Forbidden")
+            _require_csrf_if_session(request, session_user)
+            session_user["auth_enabled"] = True
+            return session_user
+        # token auth (API compatibility)
         provided = _extract_token(request)
         if not provided:
             raise HTTPException(401, "Authentication required")
@@ -211,7 +287,7 @@ def require_permission(permission: str):
             raise HTTPException(401, "Invalid token")
         if not _has_permission(matched["role"], permission, cfg.get("roles", {})):
             raise HTTPException(403, "Forbidden")
-        return {"name": matched["name"], "role": matched["role"], "auth_enabled": True}
+        return {"id": None, "name": matched["name"], "role": matched["role"], "auth_enabled": True, "auth_type": "token"}
     return dependency
 
 @asynccontextmanager
@@ -248,7 +324,7 @@ class ProjectCreate(BaseModel):
     engine: str = "babylon"
 
 @app.get("/api/health")
-def health(_: dict = Depends(require_permission("system:read"))):
+def health():
     with connect() as db:
         db.execute("SELECT 1")
     return {
@@ -275,6 +351,27 @@ def _system_snapshot():
 def system(_: dict = Depends(require_permission("system:read"))):
     return _system_snapshot()
 
+@app.get("/api/worker/status")
+def worker_status(_: dict = Depends(require_permission("system:read"))):
+    hb = ROOT / "logs/worker-heartbeat.json"
+    data = None
+    if hb.exists():
+        try:
+            data = json.loads(hb.read_text())
+        except Exception:
+            data = {"error": "unreadable"}
+    # consider stale if older than 30s
+    stale = True
+    if isinstance(data, dict) and data.get("ts"):
+        try:
+            ts = datetime.fromisoformat(data["ts"])
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            stale = (datetime.now(timezone.utc) - ts).total_seconds() > 30
+        except Exception:
+            stale = True
+    return {"heartbeat": data, "stale": stale}
+
 def _load_plugins_registry():
     path = ROOT / "config/plugins.json"
     if not path.exists():
@@ -299,16 +396,39 @@ def security_status(_: dict = Depends(require_permission("system:read"))):
         "roles": sorted(list((cfg.get("roles") or {}).keys())),
     }
 
+def _project_owner_column(db):
+    cols = [r[1] for r in db.execute("PRAGMA table_info(projects)").fetchall()]
+    return "owner_id" in cols
+
+def _visible_projects(db, user: dict):
+    if (not user.get("auth_enabled")) or user.get("role") == "admin" or not _project_owner_column(db):
+        rows = db.execute("SELECT * FROM projects ORDER BY created_at DESC").fetchall()
+    else:
+        rows = db.execute("SELECT * FROM projects WHERE owner_id=? ORDER BY created_at DESC", (user.get("id"),)).fetchall()
+    return [dict(r) for r in rows]
+
+def _get_project_or_404(db, project_id: str, user: dict, write: bool = False):
+    row = db.execute("SELECT * FROM projects WHERE id=?", (project_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Project not found")
+    project = dict(row)
+    if (not user.get("auth_enabled")) or user.get("role") == "admin" or not _project_owner_column(db):
+        return project
+    owner = project.get("owner_id")
+    if owner and owner == user.get("id"):
+        return project
+    if owner is None and not write:
+        # legacy unowned project visible until claimed/migrated; writes require admin/ownership
+        return project
+    raise HTTPException(403, "Forbidden")
+
 @app.get("/api/projects")
-def projects(_: dict = Depends(require_permission("projects:read"))):
+def projects(user: dict = Depends(require_permission("projects:read"))):
     with connect() as db:
-        rows = db.execute(
-            "SELECT * FROM projects ORDER BY created_at DESC"
-        ).fetchall()
-    return [dict(row) for row in rows]
+        return _visible_projects(db, user)
 
 @app.post("/api/projects", status_code=201)
-def create_project(data: ProjectCreate, _: dict = Depends(require_permission("projects:write"))):
+def create_project(data: ProjectCreate, user: dict = Depends(require_permission("projects:write"))):
     if data.engine not in {"babylon", "three", "unreal"}:
         raise HTTPException(400, "Unsupported engine")
 
@@ -317,40 +437,59 @@ def create_project(data: ProjectCreate, _: dict = Depends(require_permission("pr
         "name": data.name.strip(),
         "description": data.description,
         "engine": data.engine,
-        "created_at": now()
+        "created_at": now(),
+        "owner_id": user.get("id")
     }
 
     if not project["name"]:
         raise HTTPException(400, "Empty project name")
 
     with connect() as db:
-        db.execute("""
-            INSERT INTO projects
-            (id,name,description,engine,created_at)
-            VALUES (:id,:name,:description,:engine,:created_at)
-        """, project)
+        cols = _project_owner_column(db)
+        if cols:
+            db.execute("""
+                INSERT INTO projects (id,name,description,engine,created_at,owner_id)
+                VALUES (:id,:name,:description,:engine,:created_at,:owner_id)
+            """, project)
+        else:
+            db.execute("""
+                INSERT INTO projects (id,name,description,engine,created_at)
+                VALUES (:id,:name,:description,:engine,:created_at)
+            """, project)
 
     return project
 
 @app.get("/api/jobs")
-def jobs(_: dict = Depends(require_permission("jobs:read"))):
+def jobs(user: dict = Depends(require_permission("jobs:read"))):
     with connect() as db:
-        rows = db.execute(
-            "SELECT * FROM jobs ORDER BY created_at DESC LIMIT 100"
-        ).fetchall()
+        if (not user.get("auth_enabled")) or user.get("role") == "admin" or not _project_owner_column(db):
+            rows = db.execute("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 100").fetchall()
+        else:
+            rows = db.execute("""
+                SELECT j.* FROM jobs j
+                JOIN projects p ON p.id=j.project_id
+                WHERE p.owner_id=?
+                ORDER BY j.created_at DESC LIMIT 100
+            """, (user.get("id"),)).fetchall()
     return [dict(row) for row in rows]
 
 @app.get("/api/dashboard")
-def dashboard(_: dict = Depends(require_permission("system:read"))):
+def dashboard(user: dict = Depends(require_permission("system:read"))):
     with connect() as db:
-        project_count = db.execute(
-            "SELECT COUNT(*) FROM projects"
-        ).fetchone()[0]
-
-        job_counts = db.execute("""
-            SELECT status, COUNT(*) AS total
-            FROM jobs GROUP BY status
-        """).fetchall()
+        if (not user.get("auth_enabled")) or user.get("role") == "admin" or not _project_owner_column(db):
+            project_count = db.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+            job_counts = db.execute("""
+                SELECT status, COUNT(*) AS total
+                FROM jobs GROUP BY status
+            """).fetchall()
+        else:
+            project_count = db.execute("SELECT COUNT(*) FROM projects WHERE owner_id=?", (user.get("id"),)).fetchone()[0]
+            job_counts = db.execute("""
+                SELECT j.status, COUNT(*) AS total
+                FROM jobs j JOIN projects p ON p.id=j.project_id
+                WHERE p.owner_id=?
+                GROUP BY j.status
+            """, (user.get("id"),)).fetchall()
 
     registry = _load_plugins_registry()
 
@@ -366,7 +505,9 @@ def dashboard(_: dict = Depends(require_permission("system:read"))):
     }
 
 from api.job_queue import router as job_router
+from api.auth import router as auth_router
 app.include_router(job_router)
+app.include_router(auth_router)
 
 
 @app.get("/api/engine/status")

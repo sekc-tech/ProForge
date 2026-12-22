@@ -24,8 +24,8 @@ def _perm(name: str):
 MAX_SIZE = 30 * 1024 * 1024
 MAX_ASSETS = 100
 
-def project_folder(project_id):
-    path = scene_path(project_id)
+def project_folder(project_id, user=None, write=False):
+    path = scene_path(project_id, user=user, write=write)
     folder = ROOT / path.stem
     folder.mkdir(parents=True, exist_ok=True)
     return folder
@@ -108,8 +108,8 @@ def inspect_glb(data):
         raise HTTPException(400, "Invalid GLB metadata")
 
 @router.get("/projects/{project_id}/assets")
-def list_assets(project_id: str, _: dict = _perm('assets:read')):
-    folder = project_folder(project_id)
+def list_assets(project_id: str, user: dict = _perm('assets:read')):
+    folder = project_folder(project_id, user=user, write=False)
 
     return [
         json.loads(path.read_text())
@@ -121,9 +121,9 @@ async def upload_asset(
     project_id: str,
     request: Request,
     name: str = "model.glb",
-    _: dict = _perm('assets:write')
+    user: dict = _perm('assets:write')
 ):
-    folder = project_folder(project_id)
+    folder = project_folder(project_id, user=user, write=True)
 
     if len(list(folder.glob("*.json"))) >= MAX_ASSETS:
         raise HTTPException(409, "Project asset limit reached")
@@ -180,8 +180,8 @@ async def upload_asset(
     return metadata
 
 @router.get("/projects/{project_id}/assets/{asset_id}/file")
-def asset_file(project_id: str, asset_id: uuid.UUID, _: dict = _perm('assets:read')):
-    folder = project_folder(project_id)
+def asset_file(project_id: str, asset_id: uuid.UUID, user: dict = _perm('assets:read')):
+    folder = project_folder(project_id, user=user, write=False)
     path = folder / (str(asset_id) + ".glb")
 
     if not path.is_file():

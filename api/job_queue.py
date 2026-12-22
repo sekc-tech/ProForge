@@ -16,21 +16,15 @@ class JobCreate(BaseModel):
     kind: Literal["system_check", "render_test"]
 
 @router.post("/jobs", status_code=201)
-def create_job(data: JobCreate, _: dict = _perm('jobs:write')):
-    from api.main import connect, now
+def create_job(data: JobCreate, user: dict = _perm('jobs:write')):
+    from api.main import connect, now, _get_project_or_404
 
     job_id = str(uuid.uuid4())
 
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
 
-        project = db.execute(
-            "SELECT id FROM projects WHERE id=?",
-            (data.project_id,)
-        ).fetchone()
-
-        if not project:
-            raise HTTPException(404, "Project not found")
+        _get_project_or_404(db, data.project_id, user, write=False)
 
         pending = db.execute("""
             SELECT COUNT(*) FROM jobs
@@ -53,8 +47,8 @@ def create_job(data: JobCreate, _: dict = _perm('jobs:write')):
     }
 
 @router.get("/jobs/{job_id}")
-def get_job(job_id: str, _: dict = _perm('jobs:read')):
-    from api.main import connect
+def get_job(job_id: str, user: dict = _perm('jobs:read')):
+    from api.main import connect, _get_project_or_404
 
     with connect() as db:
         row = db.execute(
@@ -66,6 +60,7 @@ def get_job(job_id: str, _: dict = _perm('jobs:read')):
         raise HTTPException(404, "Job not found")
 
     result = dict(row)
+    _get_project_or_404(db, result["project_id"], user, write=False)
 
     if result.get("result"):
         try:
@@ -76,10 +71,14 @@ def get_job(job_id: str, _: dict = _perm('jobs:read')):
     return result
 
 @router.post("/jobs/{job_id}/cancel")
-def cancel_job(job_id: str, _: dict = _perm('jobs:write')):
-    from api.main import connect, now
+def cancel_job(job_id: str, user: dict = _perm('jobs:write')):
+    from api.main import connect, now, _get_project_or_404
 
     with connect() as db:
+        row = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Job not found")
+        _get_project_or_404(db, row["project_id"], user, write=False)
         cursor = db.execute("""
             UPDATE jobs
             SET status='cancelled', finished_at=?
@@ -94,8 +93,8 @@ def cancel_job(job_id: str, _: dict = _perm('jobs:write')):
     return {"id": job_id, "status": "cancelled"}
 
 @router.post("/jobs/{job_id}/retry", status_code=201)
-def retry_job(job_id: str, _: dict = _perm('jobs:write')):
-    from api.main import connect
+def retry_job(job_id: str, user: dict = _perm('jobs:write')):
+    from api.main import connect, _get_project_or_404
 
     with connect() as db:
         row = db.execute(
@@ -106,10 +105,12 @@ def retry_job(job_id: str, _: dict = _perm('jobs:write')):
     if not row:
         raise HTTPException(404, "Job not found")
 
+    _get_project_or_404(db, row["project_id"], user, write=False)
+
     if row["status"] not in {"failed", "cancelled"}:
         raise HTTPException(409, "Job cannot be retried")
 
     return create_job(JobCreate(
         project_id=row["project_id"],
         kind=row["kind"]
-    ))
+    ), user)

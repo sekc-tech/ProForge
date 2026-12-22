@@ -46,13 +46,13 @@ function endpoint(){
     return "/api/projects/"+project()+"/assets";
 }
 
+function csrfToken(){ const m=document.cookie.match(/(?:^|; )proforge_csrf=([^;]+)/); return m?decodeURIComponent(m[1]):""; }
 function authHeaders(extra = {}){
-    const token = localStorage.getItem("proforge_token") || "";
-    return token ? {...extra, "Authorization":"Bearer "+token, "X-ProForge-Token":token} : {...extra};
+    const h={...extra}; const c=csrfToken(); if(c) h["X-CSRF-Token"]=c; return h;
 }
 
 async function request(url, options){
-    const opts = options ? {...options, headers: authHeaders(options.headers || {})} : {headers: authHeaders()};
+    const opts = options ? {...options, headers: authHeaders(options.headers || {}), credentials:"same-origin"} : {headers: authHeaders(), credentials:"same-origin"};
     const response = await fetch(url, opts);
 
     if(!response.ok){
@@ -145,7 +145,7 @@ function focus(){
 }
 
 async function fetchAssetBlobUrl(url){
-    const response = await fetch(url, {headers: authHeaders()});
+    const response = await fetch(url, {headers: authHeaders(), credentials:"same-origin"});
     if(!response.ok){
         throw new Error(await response.text());
     }
