@@ -110,7 +110,7 @@ def _get_session(token: str):
             """
             SELECT s.id as session_id, s.expires_at, s.csrf_token, u.id as user_id, u.username, u.role, u.is_active
             FROM sessions s JOIN users u ON u.id=s.user_id
-            WHERE s.token_hash=? 
+            WHERE s.token_hash=?
             """,
             (token_hash,),
         ).fetchone()
